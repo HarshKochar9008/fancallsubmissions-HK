@@ -18,7 +18,7 @@ engine = init_db(db_path)
 
 # Auto-load data from CSV if database is empty
 def check_and_load_data():
-    """Check if database needs to be populated from CSV"""
+    """Check if database needs to be populated from CSV - names come ONLY from CSV file"""
     session = get_session(engine)
     from database import User
     user_count = session.query(User).count()
@@ -26,15 +26,19 @@ def check_and_load_data():
     
     if user_count == 0:
         print("📊 Database is empty. Loading data from CSV...")
+        print("📝 Note: All creator names will be loaded directly from CSV file (no random generation)")
         loader = CSVDataLoader(db_path)
         try:
             csv_path = os.path.join(os.path.dirname(__file__), 'User Data.csv')
             if os.path.exists(csv_path):
                 loader.load_all_data(csv_path, generate_interactions=True)
+                print("✅ Data loaded from CSV - all names are from CSV file")
             else:
                 print(f"⚠️  CSV file not found at {csv_path}")
         finally:
             loader.close()
+    else:
+        print(f"📊 Database already has {user_count} users. To reload from CSV, delete the database file.")
 
 # Load data on startup
 check_and_load_data()
@@ -223,7 +227,7 @@ def add_creator():
         data = request.get_json()
         
         # Validate required fields
-        required_fields = ['name', 'audio_price', 'video_price', 'categories']
+        required_fields = ['name', 'categories']
         for field in required_fields:
             if field not in data:
                 return jsonify({
@@ -233,15 +237,27 @@ def add_creator():
         
         session = get_session(engine)
         
+        # Helper function to clean social media handles
+        def clean_handle(handle):
+            if not handle:
+                return ''
+            # Remove @ symbol and leading/trailing whitespace
+            return handle.lstrip('@').strip()
+        
         # Create new creator
         new_creator = User(
             name=data['name'],
-            audio_call_price_inr_per_min=float(data['audio_price']),
-            video_call_price_inr_per_min=float(data['video_price']),
+            audio_call_price_inr_per_min=float(data.get('audio_price', 0)) if data.get('audio_price') else 0,
+            video_call_price_inr_per_min=float(data.get('video_price', 0)) if data.get('video_price') else 0,
             role_id=3,  # Creator
             city=data.get('city', ''),
             state=data.get('state', ''),
-            instagram_handle=data.get('instagram_handle', '').lstrip('@'),
+            instagram_handle=clean_handle(data.get('instagram_handle', '')),
+            youtube_handle=clean_handle(data.get('youtube_handle', '')),
+            twitter_handle=clean_handle(data.get('twitter_handle', '')),
+            tiktok_handle=clean_handle(data.get('tiktok_handle', '')),
+            facebook_handle=clean_handle(data.get('facebook_handle', '')),
+            linkedin_handle=clean_handle(data.get('linkedin_handle', '')),
             wallet_balance_inr=0
         )
         
@@ -273,6 +289,128 @@ def add_creator():
     except Exception as e:
         session.rollback()
         session.close()
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/bookings', methods=['POST'])
+def create_booking():
+    """Create a new call booking"""
+    try:
+        from database import User, CreatorCall
+        
+        data = request.get_json()
+        
+        # Validate required fields
+        required_fields = ['fan_id', 'creator_id', 'call_type']
+        for field in required_fields:
+            if field not in data:
+                return jsonify({
+                    'success': False,
+                    'error': f'Missing required field: {field}'
+                }), 400
+        
+        session = get_session(engine)
+        
+        # Validate fan exists
+        fan = session.query(User).filter(User.id == data['fan_id'], User.role_id == 2).first()
+        if not fan:
+            return jsonify({
+                'success': False,
+                'error': 'Fan not found'
+            }), 404
+        
+        # Validate creator exists
+        creator = session.query(User).filter(User.id == data['creator_id'], User.role_id == 3).first()
+        if not creator:
+            return jsonify({
+                'success': False,
+                'error': 'Creator not found'
+            }), 404
+        
+        # Validate call_type
+        call_type = data['call_type']
+        if call_type not in ['Audio', 'Video']:
+            return jsonify({
+                'success': False,
+                'error': 'call_type must be "Audio" or "Video"'
+            }), 400
+        
+        # Create booking
+        booking = CreatorCall(
+            user_id=data['fan_id'],
+            celebrity_id=data['creator_id'],
+            call_type=call_type,
+            call_datetime=datetime.now(),
+            duration_seconds=data.get('duration_seconds', 0)
+        )
+        
+        session.add(booking)
+        session.commit()
+        booking_id = booking.id
+        session.close()
+        
+        return jsonify({
+            'success': True,
+            'message': 'Booking created successfully',
+            'booking_id': booking_id
+        }), 201
+    
+    except Exception as e:
+        session.rollback()
+        session.close()
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/fan/<int:fan_id>/bookings', methods=['GET'])
+def get_booking_history(fan_id):
+    """Get booking history for a fan"""
+    try:
+        from database import User, CreatorCall
+        
+        session = get_session(engine)
+        
+        # Validate fan exists
+        fan = session.query(User).filter(User.id == fan_id, User.role_id == 2).first()
+        if not fan:
+            return jsonify({
+                'success': False,
+                'error': 'Fan not found'
+            }), 404
+        
+        # Get bookings ordered by most recent first
+        bookings = session.query(CreatorCall).filter(
+            CreatorCall.user_id == fan_id
+        ).order_by(CreatorCall.call_datetime.desc()).all()
+        
+        result = []
+        for booking in bookings:
+            creator = session.query(User).filter(User.id == booking.celebrity_id).first()
+            result.append({
+                'id': booking.id,
+                'creator_id': booking.celebrity_id,
+                'creator_name': creator.name if creator else 'Unknown',
+                'creator_city': creator.city if creator else None,
+                'creator_state': creator.state if creator else None,
+                'call_type': booking.call_type,
+                'call_datetime': booking.call_datetime.isoformat() if booking.call_datetime else None,
+                'duration_seconds': booking.duration_seconds,
+                'duration_minutes': round(booking.duration_seconds / 60, 1) if booking.duration_seconds else 0
+            })
+        
+        session.close()
+        
+        return jsonify({
+            'success': True,
+            'fan_id': fan_id,
+            'count': len(result),
+            'bookings': result
+        })
+    
+    except Exception as e:
         return jsonify({
             'success': False,
             'error': str(e)

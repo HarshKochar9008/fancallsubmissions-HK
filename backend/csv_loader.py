@@ -65,9 +65,12 @@ class CSVDataLoader:
                         except:
                             pass
                     
+                    # Fetch name directly from CSV - no modifications or random generation
+                    creator_name = row['name'].strip() if row.get('name') else ''
+                    
                     user = User(
                         id=int(row['id']),
-                        name=row['name'],
+                        name=creator_name,  # Use name directly from CSV file
                         dob=dob,
                         video_call_price_inr_per_min=video_price or 0,
                         audio_call_price_inr_per_min=audio_price or 0,

@@ -22,6 +22,11 @@ class User(Base):
     city = Column(String(100))
     wallet_balance_inr = Column(Float, default=0)
     instagram_handle = Column(String(255))  # Instagram username/handle
+    youtube_handle = Column(String(255))  # YouTube channel/username
+    twitter_handle = Column(String(255))  # Twitter/X username
+    tiktok_handle = Column(String(255))  # TikTok username
+    facebook_handle = Column(String(255))  # Facebook username/page
+    linkedin_handle = Column(String(255))  # LinkedIn profile
     
     # Relationships
     categories = relationship("UserCategory", back_populates="user")
@@ -121,13 +126,23 @@ def migrate_database(engine):
         # Get existing columns
         existing_columns = [col['name'] for col in inspector.get_columns('user_data')]
         
-        # Add instagram_handle column if it doesn't exist
-        if 'instagram_handle' not in existing_columns:
-            print("🔄 Migrating database: Adding instagram_handle column...")
-            with engine.connect() as conn:
-                conn.execute(text("ALTER TABLE user_data ADD COLUMN instagram_handle VARCHAR(255)"))
-                conn.commit()
-            print("✅ Migration complete: instagram_handle column added")
+        # Add social media columns if they don't exist
+        social_media_columns = {
+            'instagram_handle': 'Instagram Handle',
+            'youtube_handle': 'YouTube Handle',
+            'twitter_handle': 'Twitter/X Handle',
+            'tiktok_handle': 'TikTok Handle',
+            'facebook_handle': 'Facebook Handle',
+            'linkedin_handle': 'LinkedIn Handle'
+        }
+        
+        for column_name, display_name in social_media_columns.items():
+            if column_name not in existing_columns:
+                print(f"🔄 Migrating database: Adding {display_name} column...")
+                with engine.connect() as conn:
+                    conn.execute(text(f"ALTER TABLE user_data ADD COLUMN {column_name} VARCHAR(255)"))
+                    conn.commit()
+                print(f"✅ Migration complete: {display_name} column added")
 
 def init_db(db_path='fancall.db'):
     """Initialize database and create tables"""

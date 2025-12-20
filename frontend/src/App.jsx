@@ -16,7 +16,8 @@ import {
   User, RefreshCw, MapPin, Wallet, Target, AlertTriangle, Sparkles, 
   Folder, Plus, Search, Lightbulb, IndianRupee, Mic, Video, Phone, 
   Star, Instagram, CheckCircle, Building, Map, Check, ChevronDown, 
-  X, Filter, ArrowUpDown, SlidersHorizontal
+  X, Filter, ArrowUpDown, SlidersHorizontal, Youtube, Twitter, 
+  Facebook, Linkedin, Music, Clock, Calendar
 } from 'lucide-react'
 
 function App() {
@@ -36,7 +37,9 @@ function App() {
   const [creatorSearchQuery, setCreatorSearchQuery] = useState('')
   const [sortBy, setSortBy] = useState('name') // name, price_low, price_high
   const [priceFilter, setPriceFilter] = useState({ min: '', max: '' })
-  const [loadingCreators, setLoadingCreators] = useState(false) 
+  const [loadingCreators, setLoadingCreators] = useState(false)
+  const [bookingHistory, setBookingHistory] = useState([])
+  const [loadingBookings, setLoadingBookings] = useState(false) 
 
   useEffect(() => {
     // Initial loading screen animation
@@ -47,6 +50,7 @@ function App() {
     fetchFanInfo()
     fetchRecommendations()
     fetchCategories()
+    fetchBookingHistory()
 
     return () => clearTimeout(timer)
   }, [fanId])
@@ -130,6 +134,21 @@ function App() {
       console.error('Error fetching category creators:', err)
     } finally {
       setLoadingCreators(false)
+    }
+  }
+
+  const fetchBookingHistory = async () => {
+    setLoadingBookings(true)
+    try {
+      const response = await fetch(`http://localhost:5000/api/fan/${fanId}/bookings`)
+      const data = await response.json()
+      if (data.success) {
+        setBookingHistory(data.bookings)
+      }
+    } catch (err) {
+      console.error('Error fetching booking history:', err)
+    } finally {
+      setLoadingBookings(false)
     }
   }
 
@@ -227,8 +246,51 @@ function App() {
     return avatarImages[id % avatarImages.length]
   }
 
-  const handleBookCall = (creatorId) => {
-    window.open('https://www.fancall.in/', '_blank')
+  const handleBookCall = async (creatorId) => {
+    try {
+      // Get creator details to determine call type (default to Video)
+      const creator = categoryCreators.find(c => c.id === creatorId) || 
+                     recommendations.find(r => r.creator_id === creatorId)
+      
+      // Determine call type - prefer video if available, else audio, default to Video
+      let callType = 'Video'
+      if (creator) {
+        if (creator.video_price && creator.video_price > 0) {
+          callType = 'Video'
+        } else if (creator.audio_price && creator.audio_price > 0) {
+          callType = 'Audio'
+        }
+      }
+      
+      const response = await fetch('http://localhost:5000/api/bookings', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          fan_id: fanId,
+          creator_id: creatorId,
+          call_type: callType,
+          duration_seconds: 0 // Will be updated after call completion
+        })
+      })
+      
+      const data = await response.json()
+      
+      if (data.success) {
+        // Refresh booking history
+        fetchBookingHistory()
+        // Show success message and open fancall.in in new tab
+        setTimeout(() => {
+          window.open('https://www.fancall.in/', '_blank')
+        }, 100)
+      } else {
+        alert(`Error: ${data.error || 'Failed to create booking'}`)
+      }
+    } catch (err) {
+      console.error('Error creating booking:', err)
+      alert('Failed to create booking. Please try again.')
+    }
   }
 
   // Show loading screen on initial load
@@ -360,6 +422,16 @@ function App() {
             >
               <Plus className="tab-icon" size={18} />
               Add Creator
+            </button>
+            <button 
+              className={`tab ${activeTab === 'bookings' ? 'active' : ''}`}
+              onClick={() => {
+                setActiveTab('bookings')
+                fetchBookingHistory()
+              }}
+            >
+              <Clock className="tab-icon" size={18} />
+              Booking History
             </button>
           </div>
 
@@ -747,6 +819,99 @@ function App() {
               fetchCategories()
             }} />
           )}
+
+          {/* Booking History Tab */}
+          {activeTab === 'bookings' && (
+            <div className="booking-history-section">
+              <div className="section-header">
+                <div className="section-title-group">
+                  <h2 className="section-title">
+                    <Clock className="title-icon" size={32} />
+                    Booking History
+                  </h2>
+                  <p className="section-subtitle">Your past and upcoming call bookings</p>
+                </div>
+                <div className="recommendations-badge">
+                  <span className="badge-number">{bookingHistory.length}</span>
+                  <span className="badge-label">bookings</span>
+                </div>
+              </div>
+
+              {loadingBookings ? (
+                <div className="loading-state">
+                  <div className="loader-container">
+                    <div className="loader"></div>
+                  </div>
+                  <h3 className="loading-title">Loading booking history...</h3>
+                </div>
+              ) : bookingHistory.length === 0 ? (
+                <div className="empty-state">
+                  <Phone className="empty-icon" size={64} />
+                  <h3>No bookings yet</h3>
+                  <p>Start booking calls with creators to see your history here</p>
+                </div>
+              ) : (
+                <div className="booking-history-list">
+                  {bookingHistory.map((booking, index) => (
+                    <div key={booking.id} className="booking-card" style={{ animationDelay: `${index * 0.05}s` }}>
+                      <div className="booking-card-header">
+                        <div className="creator-avatar">
+                          <img src={getAvatarImage(booking.creator_id)} alt={booking.creator_name} className="avatar-image" />
+                        </div>
+                        <div className="booking-info">
+                          <h3 className="booking-creator-name">{booking.creator_name}</h3>
+                          <div className="booking-location">
+                            <MapPin className="location-icon" size={14} />
+                            {booking.creator_city || 'N/A'}, {booking.creator_state || 'N/A'}
+                          </div>
+                        </div>
+                        <div className="booking-type-badge">
+                          {booking.call_type === 'Video' ? (
+                            <Video className="booking-type-icon" size={18} />
+                          ) : (
+                            <Mic className="booking-type-icon" size={18} />
+                          )}
+                          <span>{booking.call_type}</span>
+                        </div>
+                      </div>
+
+                      <div className="booking-details">
+                        <div className="booking-detail-item">
+                          <Calendar className="detail-icon" size={16} />
+                          <div className="detail-content">
+                            <span className="detail-label">Date & Time</span>
+                            <span className="detail-value">
+                              {booking.call_datetime 
+                                ? new Date(booking.call_datetime).toLocaleString('en-IN', {
+                                    year: 'numeric',
+                                    month: 'short',
+                                    day: 'numeric',
+                                    hour: '2-digit',
+                                    minute: '2-digit'
+                                  })
+                                : 'N/A'}
+                            </span>
+                          </div>
+                        </div>
+                        
+                        {booking.duration_seconds > 0 && (
+                          <div className="booking-detail-item">
+                            <Clock className="detail-icon" size={16} />
+                            <div className="detail-content">
+                              <span className="detail-label">Duration</span>
+                              <span className="detail-value">
+                                {booking.duration_minutes} minutes
+                              </span>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </main>
     </div>
@@ -755,9 +920,10 @@ function App() {
 
 // Add Creator Form Component
 function AddCreatorForm({ categories, onSuccess }) {
+  const [selectedSocialMedia, setSelectedSocialMedia] = useState('')
+  const [socialMediaHandle, setSocialMediaHandle] = useState('')
   const [formData, setFormData] = useState({
     name: '',
-    instagram_handle: '',
     audio_price: '',
     video_price: '',
     city: '',
@@ -767,6 +933,17 @@ function AddCreatorForm({ categories, onSuccess }) {
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState(null)
   const [submitSuccess, setSubmitSuccess] = useState(false)
+  const [showSuccessModal, setShowSuccessModal] = useState(false)
+  
+  // Social media options with icons
+  const socialMediaOptions = [
+    { value: 'instagram', label: 'Instagram', icon: Instagram },
+    { value: 'youtube', label: 'YouTube', icon: Youtube },
+    { value: 'twitter', label: 'Twitter/X', icon: Twitter },
+    { value: 'tiktok', label: 'TikTok', icon: Music },
+    { value: 'facebook', label: 'Facebook', icon: Facebook },
+    { value: 'linkedin', label: 'LinkedIn', icon: Linkedin }
+  ]
 
   const handleInputChange = (e) => {
     const { name, value } = e.target
@@ -774,6 +951,15 @@ function AddCreatorForm({ categories, onSuccess }) {
       ...prev,
       [name]: value
     }))
+  }
+
+  const handleSocialMediaChange = (e) => {
+    setSelectedSocialMedia(e.target.value)
+    setSocialMediaHandle('') // Clear handle when platform changes
+  }
+
+  const handleSocialMediaHandleChange = (e) => {
+    setSocialMediaHandle(e.target.value)
   }
 
   const handleCategoryToggle = (categoryId) => {
@@ -792,38 +978,44 @@ function AddCreatorForm({ categories, onSuccess }) {
     setSubmitSuccess(false)
 
     try {
+      // Build payload with only the selected social media handle
+      const payload = {
+        name: formData.name,
+        audio_price: parseFloat(formData.audio_price) || 0,
+        video_price: parseFloat(formData.video_price) || 0,
+        city: formData.city,
+        state: formData.state,
+        categories: formData.categories
+      }
+      
+      // Add the selected social media handle
+      if (selectedSocialMedia && socialMediaHandle) {
+        payload[`${selectedSocialMedia}_handle`] = socialMediaHandle
+      }
+
       const response = await fetch('http://localhost:5000/api/creators/add', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({
-          name: formData.name,
-          instagram_handle: formData.instagram_handle,
-          audio_price: parseFloat(formData.audio_price) || 0,
-          video_price: parseFloat(formData.video_price) || 0,
-          city: formData.city,
-          state: formData.state,
-          categories: formData.categories
-        })
+        body: JSON.stringify(payload)
       })
 
       const data = await response.json()
       
       if (data.success) {
         setSubmitSuccess(true)
+        setShowSuccessModal(true)
         setFormData({
           name: '',
-          instagram_handle: '',
           audio_price: '',
           video_price: '',
           city: '',
           state: '',
           categories: []
         })
-        setTimeout(() => {
-          if (onSuccess) onSuccess()
-        }, 2000)
+        setSelectedSocialMedia('')
+        setSocialMediaHandle('')
       } else {
         setSubmitError(data.error || 'Failed to add creator')
       }
@@ -840,7 +1032,7 @@ function AddCreatorForm({ categories, onSuccess }) {
         <div className="section-title-group">
           <h2 className="section-title">
             <Plus className="title-icon" size={32} />
-            Add Instagram Creator
+            Add Creator
           </h2>
           <p className="section-subtitle">Add a new creator to the platform</p>
         </div>
@@ -885,30 +1077,72 @@ function AddCreatorForm({ categories, onSuccess }) {
         </div>
 
         <div className="form-group">
-          <label htmlFor="instagram_handle" className="form-label">
+          <label htmlFor="social_media_select" className="form-label">
             <Instagram className="label-icon" size={16} />
-            Instagram Handle *
+            Social Media Platform
           </label>
-          <div className="input-with-prefix">
-            <span className="input-prefix">@</span>
-            <input
-              type="text"
-              id="instagram_handle"
-              name="instagram_handle"
-              value={formData.instagram_handle}
-              onChange={handleInputChange}
-              className="form-input"
-              placeholder="username"
-              required
-            />
+          <div className="social-media-selector">
+            <select
+              id="social_media_select"
+              value={selectedSocialMedia}
+              onChange={handleSocialMediaChange}
+              className="form-select"
+            >
+              <option value="">Select a platform</option>
+              {socialMediaOptions.map(option => {
+                const IconComponent = option.icon
+                return (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                )
+              })}
+            </select>
           </div>
         </div>
+
+        {selectedSocialMedia && (
+          <div className="form-group">
+            <label htmlFor="social_media_handle" className="form-label">
+              {(() => {
+                const selectedOption = socialMediaOptions.find(opt => opt.value === selectedSocialMedia)
+                const IconComponent = selectedOption ? selectedOption.icon : Instagram
+                return (
+                  <>
+                    <IconComponent className="label-icon" size={16} />
+                    {selectedOption ? selectedOption.label : 'Social Media'} Handle
+                  </>
+                )
+              })()}
+            </label>
+            <div className="input-with-prefix">
+              <span className="input-prefix">@</span>
+              <input
+                type="text"
+                id="social_media_handle"
+                name="social_media_handle"
+                value={socialMediaHandle}
+                onChange={handleSocialMediaHandleChange}
+                className="form-input"
+                placeholder={
+                  selectedSocialMedia === 'youtube' 
+                    ? 'channel or username' 
+                    : selectedSocialMedia === 'facebook'
+                    ? 'username or page'
+                    : selectedSocialMedia === 'linkedin'
+                    ? 'profile name'
+                    : 'username'
+                }
+              />
+            </div>
+          </div>
+        )}
 
         <div className="form-row">
           <div className="form-group">
             <label htmlFor="audio_price" className="form-label">
               <Mic className="label-icon" size={16} />
-              Audio Call Price (₹/min) *
+              Audio Call Price (₹/min)
             </label>
             <input
               type="number"
@@ -920,14 +1154,13 @@ function AddCreatorForm({ categories, onSuccess }) {
               placeholder="0.00"
               min="0"
               step="0.01"
-              required
             />
           </div>
 
           <div className="form-group">
             <label htmlFor="video_price" className="form-label">
               <Video className="label-icon" size={16} />
-              Video Call Price (₹/min) *
+              Video Call Price (₹/min)
             </label>
             <input
               type="number"
@@ -939,7 +1172,6 @@ function AddCreatorForm({ categories, onSuccess }) {
               placeholder="0.00"
               min="0"
               step="0.01"
-              required
             />
           </div>
         </div>
@@ -1019,6 +1251,35 @@ function AddCreatorForm({ categories, onSuccess }) {
           )}
         </button>
       </form>
+
+      {/* Success Modal */}
+      {showSuccessModal && (
+        <div className="modal-overlay" onClick={() => {
+          setShowSuccessModal(false)
+          if (onSuccess) onSuccess()
+        }}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <CheckCircle className="modal-success-icon" size={48} />
+              <h3 className="modal-title">Creator Added Successfully!</h3>
+            </div>
+            <div className="modal-body">
+              <p>The creator has been added to the platform.</p>
+            </div>
+            <div className="modal-footer">
+              <button 
+                className="btn-modal-close"
+                onClick={() => {
+                  setShowSuccessModal(false)
+                  if (onSuccess) onSuccess()
+                }}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
