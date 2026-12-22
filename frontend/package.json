@@ -3,8 +3,8 @@
   "version": "1.0.0",
   "description": "Fancall Recommendation System Frontend",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
+    "dev": "node initiate && vite",
+    "build": "node initiate && vite build",
     "preview": "vite preview"
   },
   "dependencies": {
